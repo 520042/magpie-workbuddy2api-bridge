@@ -454,8 +454,9 @@ export default async function workbuddyBridge(input, options = {}) {
         method: "auto",
         instructions:
           `网关已在 ${st.base} 就绪${st.attached ? "（复用了已在运行的那份）" : ""}。\n` +
-          `面板需要 API Key，把它贴进密钥门：\n\n${st.apiKey}\n\n` +
-          `（这个 key 也写在 ${st.configPath ?? runtime.dataDir + "/config.json"} 里，可在面板「配置」页修改。）\n` +
+          (st.authDisabled || !st.apiKey
+            ? `面板已免密钥（config.json 的 api_key 为空），直接进。\n`
+            : `面板需要 API Key，把它贴进密钥门：\n\n${st.apiKey}\n\n（这个 key 也写在 ${st.configPath ?? runtime.dataDir + "/config.json"} 里。）\n`) +
           `进去后点「登录」加 WorkBuddy 账号，加完回 Magpie 刷新即可看到模型和积分。`,
         async callback() {
           // 没有任何东西要存：真正的凭据（api_key）在 config.json 里，
