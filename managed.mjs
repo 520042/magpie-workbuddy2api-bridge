@@ -342,19 +342,17 @@ export async function ensureConfig(dataDir, options = {}) {
       );
     }
     const listen = str(json?.listen);
-    // api_key 为空 = 不鉴权。插件必须知道一个 key 才能调 /status，
-    // 所以空 key 的配置会被补上一个（写回文件，面板里同样能看到）。
-    let apiKey = str(json?.api_key);
-    if (!apiKey) {
-      apiKey = newApiKey();
-      json.api_key = apiKey;
-      fs.writeFileSync(configPath, JSON.stringify(json, null, 2), { encoding: "utf8", mode: 0o600 });
-    }
+    // api_key 为空 = 不鉴权（网关与面板同一口径）。**不再自动补 key**：
+    // 面板的密钥门是浏览器 localStorage 的，插件填不了；想免输入就只能让网关不鉴权。
+    // 插件自己出站仍可用 options.apiKey（网关不校验），不写回配置文件。
+    const apiKey = str(json?.api_key);
+    const clientKey = apiKey || str(options.apiKey);
     const effectiveListen = listen || "127.0.0.1:7863";
     return {
       configPath,
       listen: effectiveListen,
-      apiKey,
+      apiKey: clientKey,
+      authDisabled: !apiKey,
       base: listenToBase(effectiveListen),
       created: false,
     };
@@ -363,9 +361,11 @@ export async function ensureConfig(dataDir, options = {}) {
   // 首次：挑一个能绑的端口。默认 7863（原项目惯例），被占就顺延，
   // 否则网关会 exit 1 报 bind: address already in use，用户完全看不懂。
   const listen = await pickListen(options.port);
+  // 首次生成：api_key 默认为空（不鉴权，面板/网关都不要求密钥）。
+  // 需要鉴权时在插件选项里给 apiKey，这里才会写进 config.json。
   const config = {
     listen,
-    api_key: str(options.apiKey) || newApiKey(),
+    api_key: str(options.apiKey),
     state_file: path.join(dataDir, "state.json"),
   };
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { encoding: "utf8", mode: 0o600 });
