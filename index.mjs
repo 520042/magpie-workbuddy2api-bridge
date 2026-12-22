@@ -74,9 +74,12 @@ function opts(options) {
  * 网关在本机，但服务可能没启动 —— 不能挂死 Magpie 的 UI 线程。
  */
 async function apiGET(base, key, path, ms = 8000) {
+  const headers = { accept: "application/json" };
+  // 网关 api_key 为空 = 不鉴权；不要发 "Bearer "（空 token）这种半截头。
+  if (key) headers.authorization = `Bearer ${key}`;
   const res = await fetch(`${base}${path}`, {
     method: "GET",
-    headers: { authorization: `Bearer ${key}`, accept: "application/json" },
+    headers,
     signal: AbortSignal.timeout(ms),
   });
   const text = await res.text();
