@@ -1,6 +1,6 @@
 {
   "name": "magpie-workbuddy2api-bridge",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "type": "module",
   "main": "./index.mjs",
   "description": "把本机 workbuddy2api 网关桥接为 Magpie 供应商（托管启动 + 模型 / 积分总览）",
