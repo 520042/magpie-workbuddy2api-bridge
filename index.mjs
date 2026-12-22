@@ -50,6 +50,15 @@ const ICON =
 const str = (v, d = "") => (typeof v === "string" && v.trim() ? v.trim() : d);
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
+/** 取第一个正数，忽略对象/空值；用于模型清单里形状不一的字段。 */
+function pickNum(values, fallback) {
+  for (const v of values) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return fallback;
+}
+
 /** 去掉末尾斜杠，避免拼出 //status */
 const trimBase = (u) => str(u).replace(/\/+$/, "");
 
@@ -168,9 +177,84 @@ function resolveEndpoint(cfg, auth) {
  *   · 「分域」→ amount + limit（分域也有分母，进度条更有意义）
  *   · 「快照 / 账号数」→ 只给 amount，纯展示
  */
-function windowsFromStatus(status) {
+/** 按 uid（其次昵称）在 /status.accounts 里找当前账号。 */
+export function findAccount(accounts, auth) {
+  if (!Array.isArray(accounts) || !accounts.length) return null;
+  const uid = str(auth?.uid);
+  if (uid) {
+    const hit = accounts.find((a) => str(a.uid) === uid);
+    if (hit) return hit;
+  }
+  const name = str(auth?.accountId) || str(auth?.nickname) || str(auth?.name);
+  if (name) {
+    const hit = accounts.find((a) => str(a.nickname) === name);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function sumBucketsWithin(buckets, days) {
+  const end = Date.now() + days * 86400000;
+  let sum = 0;
+  for (const b of buckets || []) {
+    const t = Date.parse(b?.expires_at || b?.date || "");
+    if (Number.isFinite(t) && t <= end) sum += num(b?.remain);
+  }
+  return sum;
+}
+
+/** 单账号窗口：主卡带 runsOutAt/runsOut，让 Magpie 的「到期优先」路由能读到。 */
+function accountWindows(a) {
+  const avail = num(a?.credits);
+  const total = num(a?.credits_total);
+  const windows = [];
+
+  const main = {
+    name: "可用积分",
+    amount: avail,
+    ...(total > 0 ? { limit: total } : {}),
+    unit: "credits",
+    group: true,
+  };
+
+  // 到期信息：runsOutAt = 最早作废时间，runsOut = 会作废的积分量。
+  const expRaw = a?.credits_earliest_expiry;
+  const exp = Date.parse(String(expRaw || ""));
+  const lapsing = num(a?.credits_expiring) || num(a?.credits_earliest_remaining);
+  if (Number.isFinite(exp) && lapsing > 0) {
+    main.runsOutAt = new Date(exp).toISOString();
+    main.runsOut = Math.min(lapsing, avail > 0 ? avail : lapsing);
+  }
+  windows.push(main);
+
+  const soon7 = sumBucketsWithin(a?.credits_expiry_buckets, 7);
+  if (soon7 > 0) {
+    windows.push({
+      name: "7 天内到期",
+      balance: soon7,
+      unit: "credits",
+      aside: true,
+      display: `${fmt(soon7)} 将在 7 天内到期`,
+      balanceText: `${fmt(soon7)} 将在 7 天内到期`,
+    });
+  }
+
+  return windows;
+}
+
+/**
+ * /status → Magpie 窗口。
+ *
+ * 有 auth（Magpie 按账号调用 usage）时返回该账号的窗口：
+ *   · 主卡带 runsOutAt/runsOut —— 路由的「到期优先」读这两个字段；
+ * 没有 auth / 找不到账号时退回全局汇总，并把全局最早到期挂到主卡。
+ */
+export function windowsFromStatus(status, auth) {
   const c = status?.credits ?? {};
   const accounts = Array.isArray(status?.accounts) ? status.accounts : [];
+
+  const acc = findAccount(accounts, auth);
+  if (acc) return accountWindows(acc);
 
   const available = num(c.available);
   const quota = num(c.quota);
@@ -178,34 +262,27 @@ function windowsFromStatus(status) {
 
   const windows = [];
 
-  // ① 总积分：直接报「可用 / 总额度」。
-  //
-  // 实测坑（§14.4）：如果只给 used + limit，Magpie 会把 used 当百分比基数算，
-  // 且 remaining 归 0（因为没给 amount）。正确的写法是给 amount = 可用量 + limit = 总额度，
-  // Magpie 自己算 used = limit - amount 与百分比。
   if (quota > 0) {
-    windows.push({
-      name: "总积分",
-      amount: available,
-      limit: quota,
-      unit: "credits",
-      group: true,
-    });
+    windows.push({ name: "总积分", amount: available, limit: quota, unit: "credits", group: true });
   } else {
-    // 额度未知（旧 state 或上游没返回 credits_total）：只报可用量，不编造分母
-    windows.push({
-      name: "可用积分",
-      amount: available,
-      unit: "credits",
-      group: true,
-    });
+    windows.push({ name: "可用积分", amount: available, unit: "credits", group: true });
   }
 
-  // ② 可用额度：用 balance 而不是 amount。
-  //
-  // 为什么：CLI 对每个窗口都算「用了百分之几」，没有 limit 就是 0% ——
-  // 「可用额度 0% (5,420 可用)」读起来像"额度用光了"，正好反了。
-  // balance 是「余额」语义，不参与百分比渲染。
+  // 全局最早到期（无法区分账号时的兜底）
+  let earliest = Infinity;
+  let lapsing = 0;
+  for (const a of accounts) {
+    const t = Date.parse(String(a?.credits_earliest_expiry || ""));
+    if (!Number.isFinite(t)) continue;
+    const l = num(a?.credits_expiring) || num(a?.credits_earliest_remaining);
+    if (t < earliest) { earliest = t; lapsing = l; }
+    else if (t === earliest) lapsing += l;
+  }
+  if (Number.isFinite(earliest) && lapsing > 0) {
+    windows[0].runsOutAt = new Date(earliest).toISOString();
+    windows[0].runsOut = Math.min(lapsing, available > 0 ? available : lapsing);
+  }
+
   windows.push({
     name: "可用额度",
     balance: available,
@@ -215,8 +292,6 @@ function windowsFromStatus(status) {
     balanceText: `${fmt(available)} 可用`,
   });
 
-  // ③ 按域拆分：cn 与 global 不同源，绝不求和。
-  // 有分母的给 amount+limit（进度条），没分母的退回纯数字。
   const byRealm = c.by_realm ?? {};
   for (const [realm, agg] of Object.entries(byRealm)) {
     if (!agg) continue;
@@ -233,8 +308,6 @@ function windowsFromStatus(status) {
     });
   }
 
-  // ④ 禁用号的历史快照（如果和可用量不同，说明有「死钱」，值得单独提示）。
-  // 用 balance 而非 amount：这同样是绝对值，不该被渲染成百分比。
   if (snapshot > available) {
     windows.push({
       name: "含禁用号快照",
@@ -280,7 +353,7 @@ function accountWindow(status) {
  * 但它可能带 workbuddy 特有的扩展字段（context_window / max_tokens / reasoning / tool_call）。
  * 缺字段时给保守默认值，绝不猜大。
  */
-function toMagpieModel(row, base) {
+export function toMagpieModel(row, base) {
   if (!row || typeof row.id !== "string" || !row.id.trim()) return null;
   const id = row.id.trim();
 
@@ -288,14 +361,28 @@ function toMagpieModel(row, base) {
   // 但斜杠会被当成分隔符，替换掉。
   const safeId = id.replace(/\//g, "-");
 
-  const ctx = num(row.context_window ?? row.context_length ?? row.context, 32768);
-  const out = num(row.max_tokens ?? row.max_output_tokens ?? row.output, 4096);
+  // context_window 可能是对象（{default,supported}），不能直接 Number()
+  const cw = row.context_window;
+  const ctx = pickNum([
+    row.context_length,
+    row.limit?.context,
+    typeof cw === "number" ? cw : cw?.default,
+    row.context,
+  ], 32768);
+  const out = pickNum([
+    row.max_output_tokens,
+    row.limit?.output,
+    row.max_tokens,
+    row.output,
+  ], 4096);
 
-  const efforts = Array.isArray(row.reasoning_efforts)
-    ? row.reasoning_efforts
-    : Array.isArray(row.reasoning?.efforts)
-      ? row.reasoning.efforts
-      : [];
+  const efforts = Array.isArray(row.reasoning_supported_efforts)
+    ? row.reasoning_supported_efforts
+    : Array.isArray(row.reasoning_efforts)
+      ? row.reasoning_efforts
+      : Array.isArray(row.reasoning?.efforts)
+        ? row.reasoning.efforts
+        : [];
   const variants = {};
   for (const e of efforts) {
     const key = typeof e === "string" ? e : e?.id;
@@ -317,7 +404,7 @@ function toMagpieModel(row, base) {
       reasoning,
       toolcall,
       attachment: false,
-      input: { text: true, image: row.vision === true, audio: false, video: false, pdf: false },
+      input: { text: true, image: row.supports_images === true || row.vision === true || (Array.isArray(row.modalities?.input) && row.modalities.input.includes("image")), audio: false, video: false, pdf: false },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
     options: {},
@@ -640,7 +727,7 @@ export default async function workbuddyBridge(input, options = {}) {
         }
 
         const status = r.json;
-        const windows = windowsFromStatus(status);
+        const windows = windowsFromStatus(status, auth);
         const acc = accountWindow(status);
         if (acc) windows.push(acc);
 
