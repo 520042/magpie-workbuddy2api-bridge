@@ -28,6 +28,13 @@ magpie plugin add github:520042/magpie-workbuddy2api-bridge
 - 需要固定一个出站 key（网关仍不校验）时，同样用插件选项 `apiKey`，不会写回 `config.json`。
 - 前提：网关只监听 `127.0.0.1`（默认）。若改成 `0.0.0.0`，请务必开启 `api_key`。
 
+
+## 积分到期与模型元数据（0.4.1）
+
+- `auth.usage` 现在按账号返回：主窗口带 `runsOutAt` / `runsOut`（来自 `/status.accounts[].credits_earliest_expiry` 与 `credits_expiring`），Magpie 的「到期优先」路由据此选号。
+- 另给一张 aside「7 天内到期」窗口（按 `credits_expiry_buckets` 汇总）。
+- 模型元数据优先读 `context_length` / `limit.context` / `max_output_tokens`；`context_window` 是对象时取 `default`，不再回落 32768。
+
 ## 2. 架构
 
 ```
