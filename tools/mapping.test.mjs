@@ -35,15 +35,21 @@ const FLASH = {
   reasoning_supported_efforts: ["low", "high", "max"],
 };
 
-test("windowsFromStatus: 按账号返回，主卡带 runsOutAt/runsOut", () => {
+test("windowsFromStatus: 按账号返回；amount 是已用，remaining 才是可用", () => {
   const ws = windowsFromStatus(STATUS, { uid: "u-2" });
   assert.equal(ws.length, 2);
   const main = ws[0];
   assert.equal(main.name, "可用积分");
-  assert.equal(main.amount, 8826);
+  // Magpie 口径：amount = 已用（9000-8826=174），limit = 总量，used = 百分比
+  assert.equal(main.amount, 174);
   assert.equal(main.limit, 9000);
+  assert.ok(Math.abs(main.used - (100 * 174) / 9000) < 1e-9);
+  // 卡片剩余 = limit × (1 - used/100)，必须等于可用量本身
+  const left = main.limit * (1 - main.used / 100);
+  assert.ok(Math.abs(left - 8826) < 0.001, `left=${left}`);
   assert.equal(main.runsOutAt, new Date("2026-12-27T00:28:37+08:00").toISOString());
-  assert.equal(main.runsOut, 2962);
+  // runsOut 是最早那批的余量（223），不是一段时间内的合计（2962）
+  assert.equal(main.runsOut, 223);
   assert.equal(ws[1].name, "7 天内到期");
   assert.equal(ws[1].balance, 164); // 只有 12-23 那桶在 7 天内
   assert.equal(ws[1].aside, true);
@@ -52,8 +58,10 @@ test("windowsFromStatus: 按账号返回，主卡带 runsOutAt/runsOut", () => {
 test("windowsFromStatus: 找不到账号时回退全局，并挂全局最早到期", () => {
   const ws = windowsFromStatus(STATUS, { uid: "nope" });
   assert.equal(ws[0].name, "总积分");
-  assert.equal(ws[0].amount, 23174);
+  assert.equal(ws[0].amount, 25576 - 23174); // 已用 2,402
   assert.equal(ws[0].limit, 25576);
+  const left = ws[0].limit * (1 - ws[0].used / 100);
+  assert.ok(Math.abs(left - 23174) < 0.001, `left=${left}`);
   assert.ok(ws[0].runsOutAt);
   assert.ok(ws[0].runsOut > 0);
   assert.ok(ws.some((w) => w.name === "7 天内到期" && w.balance > 0));
