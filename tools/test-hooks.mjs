@@ -160,7 +160,10 @@ async function main() {
       check("有「总积分」窗口", !!total);
       check("总积分带 amount（绝对值）", Number.isFinite(total?.amount), `amount=${total?.amount}`);
       check("总积分带 limit（分母）", Number.isFinite(total?.limit), `limit=${total?.limit}`);
-      check("总积分读数正确（假网关固定 5420/7000）", total?.amount === 5420 && total?.limit === 7000, `${total?.amount}/${total?.limit}`);
+      // Magpie 口径：amount 是已用，剩余 = limit - amount
+      check("总积分读数正确（假网关固定可用 5420 / 总量 7000）",
+        total?.amount === 7000 - 5420 && total?.limit === 7000 && Math.abs(total.limit - total.amount - 5420) < 1e-6,
+        `amount=${total?.amount} limit=${total?.limit}`);
 
       const aside = w.filter((x) => x.aside);
       check("有 aside 窗口（只展示不路由）", aside.length > 0, `${aside.length} 个`);
