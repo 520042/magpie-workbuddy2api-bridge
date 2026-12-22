@@ -56,6 +56,7 @@ test("windowsFromStatus: 找不到账号时回退全局，并挂全局最早到�
   assert.equal(ws[0].limit, 25576);
   assert.ok(ws[0].runsOutAt);
   assert.ok(ws[0].runsOut > 0);
+  assert.ok(ws.some((w) => w.name === "7 天内到期" && w.balance > 0));
 });
 
 test("toMagpieModel: context_window 是对象时仍取到真实上下文/输出", () => {
