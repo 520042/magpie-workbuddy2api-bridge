@@ -194,7 +194,7 @@ function creditCard(name, avail, total, extra = {}) {
       used: (100 * used) / t,
       amount: used,
       limit: t,
-      display: `${fmt(used)} / ${fmt(t)}`,
+      display: `已用 ${fmt(used)} / ${fmt(t)}`,
       unit: "credits",
       ...extra,
     };
