@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+# 二进制必须显式声明 -text，否则会被当文本做换行转换（exe 直接损坏）。
+bin/** binary
+*.exe binary
+*.zip binary
+*.tar.gz binary
+
+# 三个平台逐一点名（与 bin/manifest.json 的 file 字段一致）
+bin/wb2api.exe    binary
+bin/wb2api-linux  binary
+bin/wb2api-darwin binary

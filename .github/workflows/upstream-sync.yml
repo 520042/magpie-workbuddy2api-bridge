@@ -1,0 +1,156 @@
+name: 上游同步检测
+
+# 你说的「原项目升级时我这边能同步更新插件」，这个 workflow 就是那句话的自动执行。
+#
+# 它每天跑一次 tools/check-upstream.mjs，比对 upstream.lock.json 里锁定的上游文件 blob SHA。
+# 上游一变：
+#   1. 自动把 lock 更新到新 SHA 并开 PR（分支 upstream/sync-<日期>）
+#   2. 同时在 PR 正文里列出「哪些契约变了、该改哪个插件文件」
+#   3. 顺手开一个 Issue 提醒你（带上同样的清单）
+#
+# 为什么是 PR 而不是直接推到 main：
+# blob 变了不代表我们的代码一定坏，但一定需要人看一眼。
+# PR 让你在合并前确认，Issue 保证你不会漏看。
+
+on:
+  schedule:
+    # 每天 UTC 03:17（北京时间 11:17）跑一次。避开整点，减少 GitHub 排队延迟。
+    - cron: "17 3 * * *"
+  workflow_dispatch: {}      # 支持手动触发
+  push:
+    paths:
+      - "upstream.lock.json"
+      - "tools/check-upstream.mjs"
+      - ".github/workflows/upstream-sync.yml"
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 跑漂移检测
+        id: drift
+        continue-on-error: true     # 退出码 1 = 有漂移，是正常信号不是错误
+        run: |
+          node tools/check-upstream.mjs --json > drift.json || echo "exit=$?" >> "$GITHUB_OUTPUT"
+          node tools/check-upstream.mjs || true
+          # 判断有无漂移
+          node -e '
+            const fs = require("fs");
+            const d = JSON.parse(fs.readFileSync("drift.json", "utf8"));
+            const n = d.drift ? d.drift.length : 0;
+            console.log("漂移契约数: " + n);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "count=" + n + "\n");
+            // 生成人类可读的变更清单
+            const lines = [];
+            for (const c of (d.drift || [])) {
+              lines.push("### " + (c.state === "changed" ? "◆ 已变更" : "✗ " + c.state) + " `" + c.id + "`");
+              lines.push("");
+              lines.push("- **依赖什么**：" + c.what);
+              lines.push("- **上游位置**：`" + c.source + "/" + c.path + "`");
+              lines.push("- **改哪个文件**：`" + c.adapter + "`");
+              lines.push("- **影响**：" + c.impact);
+              if (c.locked && c.actual) {
+                lines.push("- **blob**：`" + c.locked.slice(0, 12) + "` → `" + c.actual.slice(0, 12) + "`");
+              }
+              lines.push("");
+            }
+            fs.writeFileSync("drift.md", lines.join("\n") || "无漂移。");
+            // 受影响适配器去重
+            const adapters = [...new Set((d.drift || []).map(c => c.adapter))];
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "adapters=" + adapters.join(", ") + "\n");
+          '
+
+      - name: 有漂移则更新 lock 并开 PR
+        if: steps.drift.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          BRANCH="upstream/sync-$(date -u +%Y%m%d)"
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # 只 bump 能确认的契约；文件消失时 --bump 会拒绝（退出码 1），此时跳过 bump 直接报告。
+          # --bump 成功推进基线时退出码是 0 —— 它把"漂移"消化掉了，不算失败。
+          if node tools/check-upstream.mjs --bump; then
+            git checkout -b "$BRANCH"
+            git add upstream.lock.json
+            if git diff --cached --quiet; then
+              echo "lock 无实际变化，跳过 PR"
+              exit 0
+            fi
+            git commit -m "chore(upstream): 同步上游契约基线到最新提交"
+            git push origin "$BRANCH" --force
+
+            {
+              echo "## 上游契约发生变化"
+              echo ""
+              echo "检测时间：$(date -u '+%Y-%m-%d %H:%M UTC')"
+              echo ""
+              cat drift.md
+              echo "---"
+              echo ""
+              echo "### 受影响的插件文件（去重）"
+              echo ""
+              echo "\`${{ steps.drift.outputs.adapters }}\`"
+              echo ""
+              echo "### 怎么处理"
+              echo ""
+              echo '1. 逐个确认上表「改哪个文件」里的代码是否还成立；'
+              echo '2. 需要改就改，然后 push 到本分支；'
+              echo '3. 确认无误后合并 —— merge 即等于「基线已推进」。'
+            } > pr-body.md
+
+            gh pr create --base main --head "$BRANCH" \
+              --title "chore(upstream): 上游契约变更（${{ steps.drift.outputs.count }} 项）" \
+              --body-file pr-body.md || echo "PR 已存在或创建失败"
+          else
+            echo "::warning::有契约已消失或读不到，--bump 拒绝执行，仅开 Issue 提醒"
+          fi
+
+      - name: 有漂移则开 Issue 提醒
+        if: steps.drift.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="上游契约变更提醒（$(date -u +%Y-%m-%d)）"
+          # 同一天不重复开
+          if gh issue list --search "$TITLE in:title" --json title --jq '.[].title' | grep -qF "$TITLE"; then
+            echo "今天已开过，跳过"
+            exit 0
+          fi
+          {
+            echo "自动检测到上游仓库的契约文件发生变化。"
+            echo ""
+            cat drift.md
+            echo "---"
+            echo ""
+            echo "**受影响的插件文件**：\`${{ steps.drift.outputs.adapters }}\`"
+            echo ""
+            echo "处理完请关闭本 Issue。下次上游再变会重新开。"
+            echo ""
+            echo "<sub>由 \`.github/workflows/upstream-sync.yml\` 自动生成</sub>"
+          } > issue-body.md
+          gh issue create --title "$TITLE" --body-file issue-body.md --label "upstream-sync" \
+            || gh issue create --title "$TITLE" --body-file issue-body.md

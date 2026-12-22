@@ -1,0 +1,32 @@
+{
+  "name": "magpie-workbuddy2api-bridge",
+  "version": "0.4.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "description": "把本机 workbuddy2api 网关桥接为 Magpie 供应商（托管启动 + 模型 / 积分总览）",
+  "license": "MIT",
+  "scripts": {
+    "test": "node tools/test-managed.mjs",
+    "test:hooks": "node tools/test-hooks.mjs",
+    "sync": "node tools/sync-binary.mjs --sync",
+    "sync:check": "node tools/sync-binary.mjs --check",
+    "sync:all": "node tools/sync-binary.mjs --sync --platform windows-amd64 && node tools/sync-binary.mjs --sync --platform linux-amd64 && node tools/sync-binary.mjs --sync --platform darwin-arm64"
+  },
+  "magpie": {
+    "name": "WorkBuddy2API 桥接",
+    "summary": {
+      "zh": "桥接本机 workbuddy2api：点一下自动拉起网关，模型接入 + 积分总览。原项目保持独立，可自行升级。",
+      "en": "Bridge a local workbuddy2api gateway: one click starts it, then models and credits into Magpie."
+    },
+    "maxConcurrency": 3,
+    "options": {
+      "autoStart": true,
+      "binaryPath": "",
+      "dataDir": "",
+      "port": 0,
+      "baseURL": "http://127.0.0.1:7863",
+      "apiKey": "",
+      "creditRefreshSec": 300
+    }
+  }
+}

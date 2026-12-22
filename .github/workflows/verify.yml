@@ -1,0 +1,178 @@
+name: 插件自检
+
+# 每次 push / PR 跑一遍，防止推坏代码。
+#
+# 全部步骤都不需要真实 workbuddy2api 二进制、也不需要 WorkBuddy 账号：
+#   · test-hooks.mjs 自带一个假网关（tools/fake-gateway.mjs），
+#     接口形状对齐上游源码的 /healthz / /status / /v1/models
+#   · test-managed.mjs 用一个 .cmd/.sh 包装器冒充二进制，端到端验证
+#     「找二进制 → 生成配置 → spawn → 等就绪 → 关闭」全链路
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.mjs"
+      - "tools/**"
+      - ".github/workflows/verify.yml"
+  pull_request:
+    paths:
+      - "**.mjs"
+      - "tools/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 托管启动是平台相关的（.cmd/.sh 包装器引号规则、taskkill /T、
+        # 管道行为都不同），只跑 ubuntu 会漏掉 Windows 上真正会出问题的一半。
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 语法检查
+        shell: bash
+        run: |
+          for f in *.mjs tools/*.mjs tools/*.mjs; do
+            echo "check $f"
+            node --check "$f"
+          done
+
+      - name: 钩子断言测试（自带假网关）
+        shell: bash
+        run: node tools/test-hooks.mjs
+
+      - name: 托管启动端到端测试
+        shell: bash
+        run: node tools/test-managed.mjs
+
+      - name: 自带二进制完整性
+        # bin/ 里放的是随插件分发上游二进制，最怕的三种情况：
+        #   ① 被 .gitattributes 当文本做了换行转换（exe 直接跑不起来）
+        #   ② manifest 记的 sha256 和实际文件对不上（同步了一半/被手改）
+        #   ③ **平台串了**：linux 和 darwin 的二进制上游同名，都叫 wb2api，
+        #      若落盘撞名，后写的会覆盖前面的（2026-12-21 真踩过：
+        #      bin/wb2api 是 Mach-O，但 manifest 说它是 linux 的 ELF，
+        #      Linux 用户 clone 下来一执行就是 Exec format error）
+        # 所以这里除了 sha256，还要看**文件头魔数**是否和平台一致。
+        shell: bash
+        run: |
+          if [ ! -f bin/manifest.json ]; then
+            echo "::warning::没有 bin/manifest.json，跳过（还没同步过二进制）"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs"), path = require("path"), crypto = require("crypto");
+            const dir = "bridge/bin";
+            const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+
+            // 平台 → 期望的魔数（前 4 字节）
+            const MAGIC = {
+              windows: [[0x4d, 0x5a]],                          // MZ
+              linux:   [[0x7f, 0x45, 0x4c, 0x46]],              // \x7fELF
+              darwin:  [[0xcf, 0xfa, 0xed, 0xfe],               // Mach-O LE
+                        [0xce, 0xfa, 0xed, 0xfe],               // Mach-O 32 LE
+                        [0xca, 0xfe, 0xba, 0xbe]],              // universal/fat
+            };
+
+            let bad = 0, checked = 0;
+            for (const [plat, info] of Object.entries(m)) {
+              // manifest 里显式记了文件名就用它（新版）；老 manifest 没这个字段时按平台推
+              const name = info.file || (plat.startsWith("windows") ? "wb2api.exe" : `wb2api-${plat.split("-")[0]}`);
+              const p = path.join(dir, name);
+              if (!fs.existsSync(p)) {
+                console.log(`· ${plat}: ${name} 未入库（可接受，别的平台按需补）`);
+                continue;
+              }
+              const size = fs.statSync(p).size;
+              const buf = fs.readFileSync(p);
+              const sha = crypto.createHash("sha256").update(buf).digest("hex");
+              checked++;
+
+              const os = plat.split("-")[0];
+              const head = [...buf.subarray(0, 4)];
+              const okMagic = (MAGIC[os] || []).some((sig) =>
+                sig.every((b, i) => head[i] === b),
+              );
+
+              if (sha !== info.sha256) {
+                console.error(`✗ ${name} sha256 不符！`);
+                console.error(`   manifest ${info.sha256}`);
+                console.error(`   实际     ${sha}`);
+                console.error(`   （多半是被 git 当文本做了 CRLF 转换，检查 .gitattributes 里 bin/** binary）`);
+                bad++;
+              } else if (size < (1 << 20)) {
+                console.error(`✗ ${name} 只有 ${size} 字节，不像是真二进制`);
+                bad++;
+              } else if (!okMagic) {
+                console.error(`✗ ${name} 文件头是 [${head.map((b) => b.toString(16).padStart(2, "0")).join(" ")}]，`);
+                console.error(`   但不是 ${os} 的可执行格式 —— 平台串了！`);
+                console.error(`   （linux 和 darwin 上游二进制同名 wb2api，落盘必须加平台后缀，见 sync-binary.mjs 的 diskNameFor）`);
+                bad++;
+              } else {
+                console.log(`✓ ${name} ${(size / 1048576).toFixed(1)}MB  sha256 ${sha.slice(0, 16)}…  版本 ${info.version}  格式 ${os}`);
+              }
+            }
+            if (bad) process.exit(1);
+            console.log(`\n检查了 ${checked} 个二进制，全部完好。`);
+          '
+
+      - name: 积分窗口形状回归
+        # 专门盯住「used+limit 缺 amount 导致进度条显示 0%」这个坑别再犯。
+        # 这里手写一个最小服务而不复用 fake-gateway，是让断言的输入完全固定
+        # （假网关以后改数字不该让这条回归失效）。
+        shell: bash
+        run: |
+          cat > shape.mjs <<'EOF'
+          import http from "node:http";
+          http.createServer((req,res)=>{
+            const send=o=>{res.setHeader("content-type","application/json");res.end(JSON.stringify(o))};
+            if(req.url==="/healthz") return send({service:"workbuddy2api",ok:true});
+            if(req.url==="/status") return send({
+              accounts:[{uid:"u",credits:5420,credits_total:7000,realm:"cn"}],
+              credits:{available:5420,snapshot:5420,quota:7000,by_realm:{cn:{available:5420,snapshot:5420,quota:7000}}},
+            });
+            if(req.url==="/v1/models") return send({data:[{id:"m",context_window:1000,max_tokens:100}]});
+            send({});
+          }).listen(17865,"127.0.0.1");
+          EOF
+          node shape.mjs &
+          sleep 2
+          cat > shape-check.mjs <<'EOF'
+          import assert from "node:assert";
+          import fs from "node:fs";
+          import os from "node:os";
+          import path from "node:path";
+          const { default: factory } = await import("./index.mjs");
+          const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wb-shape-"));
+          // 手动模式：直接给地址，不触发托管启动
+          const hooks = await factory({ directory: tmp }, { dataDir: tmp });
+          const getAuth = async () => ({ type: "api", key: "http://127.0.0.1:17865 k" });
+          const u = await hooks.auth.usage(getAuth);
+          const total = u.windows.find((w) => w.name === "总积分");
+          assert.ok(total, "缺少总积分窗口");
+          assert.strictEqual(typeof total.amount, "number", "总积分必须有 amount（分子），否则进度条显示 0%");
+          assert.strictEqual(typeof total.limit, "number", "总积分必须有 limit（分母）");
+          assert.ok(!total.used || total.amount, "不能只给 used 不给 amount");
+          console.log("✓ 积分窗口形状正确：amount=" + total.amount + " limit=" + total.limit);
+          EOF
+          node shape-check.mjs
+
+      - name: 上游契约漂移检查
+        shell: bash
+        # 只读检查（不带 --bump）：push 到 main 时如果上游接口变了，这条会红。
+        # CI 里不推进基线 —— 基线该由 upstream-sync.yml 开 PR 走人工确认。
+        run: node tools/check-upstream.mjs
+        continue-on-error: true

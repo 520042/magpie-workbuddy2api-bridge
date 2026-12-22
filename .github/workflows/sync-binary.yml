@@ -1,0 +1,152 @@
+name: 二进制同步
+
+# 用户的要求：「当它更新了这个文件之后，直接同步到我们的插件项目里」。
+#
+# 这个 workflow 就是那句话的自动执行：上游出了新 release 就把新的网关二进制
+# 拉下来、校验 sha256、提交进 bin/，这样 `magpie plugin update` 之后
+# 插件自带的就是最新二进制，用户不用自己去翻 release 页面。
+#
+# 和 upstream-sync.yml 的分工：
+#   · upstream-sync.yml 盯**源码契约**（/status 的字段名、路由表）—— 变了要人看代码
+#   · 本文件盯**发布产物**（exe 本身）—— 变了直接换文件，代码通常不用动
+#
+# 判据只有 sha256：上游资产名带版本号，按名字比对永远"有差异"。
+
+on:
+  schedule:
+    # 每天 UTC 19:41（北京时间 03:41）。和 upstream-sync（11:17）错开，
+    # 也避开 GitHub 的整点高峰。
+    - cron: "41 19 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "无视版本，强制重新下载"
+        type: boolean
+        default: false
+      platforms:
+        description: "要同步的平台（逗号分隔）"
+        type: string
+        default: "windows-amd64,linux-amd64,darwin-arm64"
+  push:
+    paths:
+      - "tools/sync-binary.mjs"
+      - ".github/workflows/sync-binary.yml"
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-binary
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 逐个平台检查并同步
+        id: sync
+        env:
+          # 用 token 提额度：匿名只有 60 次/小时，一天跑一次也够，但手动重跑几次就没了
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          PLATS="${{ github.event.inputs.platforms || 'windows-amd64,linux-amd64,darwin-arm64' }}"
+          FORCE=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then FORCE="--force"; fi
+
+          CHANGED=""
+          FAILED=""
+          IFS=',' read -ra ARR <<< "$PLATS"
+          for p in "${ARR[@]}"; do
+            p="$(echo "$p" | xargs)"   # trim
+            [ -z "$p" ] && continue
+            echo "──── $p ────"
+            if node tools/sync-binary.mjs --sync --platform "$p" $FORCE; then
+              if ! git diff --quiet -- "bin/" 2>/dev/null || [ -n "$(git status --porcelain bin/)" ]; then
+                CHANGED="$CHANGED $p"
+              fi
+            else
+              # 某个平台失败不该拖死其它平台（比如上游某次只发了 windows 包）
+              echo "::warning::$p 同步失败，继续下一个"
+              FAILED="$FAILED $p"
+            fi
+          done
+
+          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+          echo "failed=$FAILED"   >> "$GITHUB_OUTPUT"
+          echo "变更平台：${CHANGED:-（无）}"
+          echo "失败平台：${FAILED:-（无）}"
+
+      - name: 有变化则提交
+        if: steps.sync.outputs.changed != ''
+        run: |
+          set -e
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add bin/
+          if git diff --cached --quiet; then
+            echo "无实际变化"
+            exit 0
+          fi
+
+          VER=$(node -e "const m=require('./bin/manifest.json');console.log(Object.values(m)[0]?.version||'?')")
+          git commit -m "chore(bin): 同步上游网关二进制 ${VER}"
+          git push
+
+          echo "已提交 ${VER}"
+
+      - name: 有失败则开 Issue
+        if: steps.sync.outputs.failed != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="二进制同步失败（$(date -u +%Y-%m-%d)）"
+          if gh issue list --search "$TITLE in:title" --json title --jq '.[].title' | grep -qF "$TITLE"; then
+            echo "今天已开过，跳过"
+            exit 0
+          fi
+          {
+            echo "以下平台同步失败："
+            echo ""
+            echo '```'
+            echo "${{ steps.sync.outputs.failed }}"
+            echo '```'
+            echo ""
+            echo "常见原因："
+            echo "- 上游这次 release 没发这个平台的包（去 release 页面确认资产清单）"
+            echo "- GitHub API 限流（已用 GITHUB_TOKEN，一般不会）"
+            echo "- 下载链路抖动（重跑一次通常就好）"
+            echo ""
+            echo "手动重跑：Actions → 二进制同步 → Run workflow"
+            echo ""
+            echo "<sub>由 \`.github/workflows/sync-binary.yml\` 自动生成</sub>"
+          } > /tmp/issue.md
+          gh issue create --title "$TITLE" --body-file /tmp/issue.md --label "bin-sync" \
+            || gh issue create --title "$TITLE" --body-file /tmp/issue.md
+
+      - name: 汇总
+        run: |
+          echo "### 二进制同步结果" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 项 | 值 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 已更新平台 | \`${{ steps.sync.outputs.changed || '无' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 失败平台 | \`${{ steps.sync.outputs.failed || '无' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "当前 manifest：" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat bin/manifest.json >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
