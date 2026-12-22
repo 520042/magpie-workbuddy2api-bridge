@@ -292,6 +292,20 @@ export function windowsFromStatus(status, auth) {
     balanceText: `${fmt(available)} 可用`,
   });
 
+  // 全局「7 天内到期」：把各账号的 expiry buckets 汇总，卡片上直接可见。
+  let soon7 = 0;
+  for (const a of accounts) soon7 += sumBucketsWithin(a?.credits_expiry_buckets, 7);
+  if (soon7 > 0) {
+    windows.push({
+      name: "7 天内到期",
+      balance: soon7,
+      unit: "credits",
+      aside: true,
+      display: `${fmt(soon7)} 将在 7 天内到期`,
+      balanceText: `${fmt(soon7)} 将在 7 天内到期`,
+    });
+  }
+
   const byRealm = c.by_realm ?? {};
   for (const [realm, agg] of Object.entries(byRealm)) {
     if (!agg) continue;
