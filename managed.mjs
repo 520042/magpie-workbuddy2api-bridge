@@ -559,7 +559,7 @@ function createRuntime(dataDir, options) {
     // 不是 → 报错，让用户改端口（乱杀别的服务是最糟糕的"自动"）
     const existingProbe = await probe(cfg.base, 1200);
     if (existingProbe.online) {
-      state = { base: cfg.base, apiKey: cfg.apiKey, attached: true, pid: 0, configPath: cfg.configPath, binary: binary.path };
+      state = { base: cfg.base, apiKey: cfg.apiKey, authDisabled: cfg.authDisabled, attached: true, pid: 0, configPath: cfg.configPath, binary: binary.path };
       return state;
     }
 
@@ -626,6 +626,7 @@ function createRuntime(dataDir, options) {
         state = {
           base: cfg.base,
           apiKey: cfg.apiKey,
+          authDisabled: cfg.authDisabled,
           attached: false,
           pid: handle.pid ?? 0,
           configPath: cfg.configPath,
@@ -707,6 +708,7 @@ function createRuntime(dataDir, options) {
             state = {
               base: lock.base || cfg.base,
               apiKey: cfg.apiKey,
+              authDisabled: cfg.authDisabled,
               attached: true,
               pid: lock.pid,
               configPath: cfg.configPath,
