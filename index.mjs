@@ -177,6 +177,32 @@ function resolveEndpoint(cfg, auth) {
  *   · 「分域」→ amount + limit（分域也有分母，进度条更有意义）
  *   · 「快照 / 账号数」→ 只给 amount，纯展示
  */
+/**
+ * 一张「已用 / 总量」的积分卡。
+ *
+ * Magpie 的口径（provider-plugins.md「A window that leaves out used…」）：
+ *   amount = **已用**，limit = 总量，used = 百分比；剩余由 Magpie 按 limit × (1-used) 算。
+ * 传成可用量会让卡片把「可用」当「已用」，显示成只剩几个百分点。
+ */
+function creditCard(name, avail, total, extra = {}) {
+  const a = Math.max(0, num(avail));
+  const t = Math.max(0, num(total));
+  if (t > 0) {
+    const used = Math.max(0, Math.min(t, t - a));
+    return {
+      name,
+      used: (100 * used) / t,
+      amount: used,
+      limit: t,
+      display: `${fmt(used)} / ${fmt(t)}`,
+      unit: "credits",
+      ...extra,
+    };
+  }
+  // 没有总量（或额度为 0）时只能按钱包余额报，不让 Magpie 编造百分比。
+  return { name, balance: a, display: `${fmt(a)} 可用`, balanceText: `${fmt(a)} 可用`, unit: "credits", ...extra };
+}
+
 /** 按 uid（其次昵称）在 /status.accounts 里找当前账号。 */
 export function findAccount(accounts, auth) {
   if (!Array.isArray(accounts) || !accounts.length) return null;
@@ -207,25 +233,19 @@ function sumBucketsWithin(buckets, days) {
 function accountWindows(a) {
   const avail = num(a?.credits);
   const total = num(a?.credits_total);
-  const windows = [];
+  const windows = [creditCard("可用积分", avail, total, { group: true })];
+  const main = windows[0];
 
-  const main = {
-    name: "可用积分",
-    amount: avail,
-    ...(total > 0 ? { limit: total } : {}),
-    unit: "credits",
-    group: true,
-  };
-
-  // 到期信息：runsOutAt = 最早作废时间，runsOut = 会作废的积分量。
-  const expRaw = a?.credits_earliest_expiry;
-  const exp = Date.parse(String(expRaw || ""));
-  const lapsing = num(a?.credits_expiring) || num(a?.credits_earliest_remaining);
+  // 到期：runsOutAt = 最早作废时刻，runsOut = **那一刻**会损失的量。
+  // 用 credits_earliest_remaining（最早那一批的余量）；credits_expiring 是一段时间内的合计，
+  // 拿它当 runsOut 会把「很多天后才到期」的量也算成马上作废，路由会过度偏向这个号。
+  const exp = Date.parse(String(a?.credits_earliest_expiry || ""));
+  const er = a?.credits_earliest_remaining;
+  const lapsing = Number.isFinite(Number(er)) ? Number(er) : num(a?.credits_expiring);
   if (Number.isFinite(exp) && lapsing > 0) {
     main.runsOutAt = new Date(exp).toISOString();
     main.runsOut = Math.min(lapsing, avail > 0 ? avail : lapsing);
   }
-  windows.push(main);
 
   const soon7 = sumBucketsWithin(a?.credits_expiry_buckets, 7);
   if (soon7 > 0) {
@@ -262,11 +282,7 @@ export function windowsFromStatus(status, auth) {
 
   const windows = [];
 
-  if (quota > 0) {
-    windows.push({ name: "总积分", amount: available, limit: quota, unit: "credits", group: true });
-  } else {
-    windows.push({ name: "可用积分", amount: available, unit: "credits", group: true });
-  }
+  windows.push(creditCard(quota > 0 ? "总积分" : "可用积分", available, quota, { group: true }));
 
   // 全局最早到期（无法区分账号时的兜底）
   let earliest = Infinity;
@@ -274,7 +290,8 @@ export function windowsFromStatus(status, auth) {
   for (const a of accounts) {
     const t = Date.parse(String(a?.credits_earliest_expiry || ""));
     if (!Number.isFinite(t)) continue;
-    const l = num(a?.credits_expiring) || num(a?.credits_earliest_remaining);
+    const er = a?.credits_earliest_remaining;
+    const l = Number.isFinite(Number(er)) ? Number(er) : num(a?.credits_expiring);
     if (t < earliest) { earliest = t; lapsing = l; }
     else if (t === earliest) lapsing += l;
   }
@@ -312,10 +329,10 @@ export function windowsFromStatus(status, auth) {
     const label = realm === "cn" ? "国内域" : realm === "global" ? "国际域" : realm;
     const avail = num(agg.available);
     const q = num(agg.quota);
+    // 分域只是说明，不带 amount/limit：否则 UI 会再画一条百分比条，
+    // 与主卡的「已用/总量」重复且容易被读成第二个余额。
     windows.push({
       name: label,
-      amount: avail,
-      ...(q > 0 ? { limit: q } : {}),
       unit: "credits",
       aside: true,
       display: `${fmt(avail)} 可用${q > 0 ? ` / ${fmt(q)}` : ""}`,
