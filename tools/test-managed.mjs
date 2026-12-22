@@ -123,12 +123,12 @@ async function main() {
   check("findBinary 认 binaryPath 显式路径", b.path === wrapper, b.path);
 
   console.log("\n=== 1. 首次启动 ===");
-  const rt = getManagedRuntime({ directory: WORK }, { dataDir, binaryPath: wrapper, port: 27863 });
+  const rt = getManagedRuntime({ directory: WORK }, { dataDir, binaryPath: wrapper, port: 27863, apiKey: "sk-test" });
 
   const st = await rt.ensure();
   check("ensure 成功", !!st);
   check("拿到 base", /^http:\/\/127\.0\.0\.1:\d+$/.test(st.base), st.base);
-  check("拿到 apiKey（sk- 前缀）", /^sk-/.test(st.apiKey), st.apiKey);
+  check("拿到 apiKey（来自插件选项）", st.apiKey === "sk-test", st.apiKey);
   check("是新起的（不是 attach）", st.attached === false);
   check("pid > 0", st.pid > 0, String(st.pid));
 
