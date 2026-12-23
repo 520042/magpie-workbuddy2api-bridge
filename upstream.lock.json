@@ -1,13 +1,13 @@
 {
   "$comment": "上游契约基线。每个条目 = 插件依赖的一个上游事实。blob 变了 = 对应适配器要复核。由 tools/check-upstream.mjs 校验，勿手改 sha。",
-  "lockedAt": "2026-12-21T14:59:09.000Z",
+  "lockedAt": "2026-12-23T10:22:22.049Z",
   "sources": {
     "workbuddy2api": {
       "repo": "misakano7545/workbuddy2api-panel",
       "url": "https://github.com/misakano7545/workbuddy2api-panel.git",
       "license": "MIT",
-      "head": "33505d9b16614e568507ac622f3aec264ba20b6b",
-      "headAt": "2026-12-21T22:45:43+08:00",
+      "head": "22afd9d86e5d6581afbab3acd028c14d1e09f440",
+      "headAt": "2026-12-23T10:22:22.049Z",
       "role": "桥接目标。插件不碰它的代码，只按 HTTP 接口形状消费：/status 取积分、/v1/models 取模型、/v1/chat/completions 转发、/panel/ 作为原项目入口。"
     }
   },
@@ -17,7 +17,7 @@
       "what": "GET /status 的顶层 credits 块：available / snapshot / quota / by_realm（总积分的数据源，插件侧零计算）",
       "source": "workbuddy2api",
       "path": "internal/server/handler.go",
-      "blob": "da72bf5e1d55c8f29b85c3338f06ef448868fdc1",
+      "blob": "5f94acfd88d7351a2250c89897fd933fe6f1138c",
       "adapter": "index.mjs",
       "impact": "高 —— 字段改名或语义变化，总积分窗口显示不出来或显示成错的值"
     },
@@ -35,7 +35,7 @@
       "what": "HTTP 路由表：POST /v1/chat/completions、GET /v1/models、GET /status、GET /healthz、/panel/（桥接的唯一依赖面）",
       "source": "workbuddy2api",
       "path": "internal/server/handler.go",
-      "blob": "da72bf5e1d55c8f29b85c3338f06ef448868fdc1",
+      "blob": "5f94acfd88d7351a2250c89897fd933fe6f1138c",
       "adapter": "index.mjs",
       "impact": "高 —— 路径或方法变化，桥接取不到积分/模型，或原项目入口失效"
     }
