@@ -1,6 +1,6 @@
 {
   "name": "magpie-workbuddy2api-bridge",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "type": "module",
   "main": "./index.mjs",
   "description": "把本机 workbuddy2api 网关桥接为 Magpie 供应商（托管启动 + 模型 / 积分总览）",
@@ -26,7 +26,20 @@
       "port": 0,
       "baseURL": "http://127.0.0.1:7863",
       "apiKey": "",
-      "creditRefreshSec": 300
+      "creditRefreshSec": 300,
+      "consoleUrl": ""
+    },
+    "page": {
+      "title": "WorkBuddy2API",
+      "titles": {
+        "zh": "WorkBuddy2API 面板"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 7863,
+        "option": "port"
+      }
     }
   }
 }
