@@ -36,6 +36,15 @@ magpie plugin add github:520042/magpie-workbuddy2api-bridge
 - 另给一张 aside「7 天内到期」窗口（按 `credits_expiry_buckets` 汇总）。
 - 模型元数据优先读 `context_length` / `limit.context` / `max_output_tokens`；`context_window` 是对象时取 `default`，不再回落 32768。
 
+## 侧栏页与云端后台入口（0.4.5）
+
+- `package.json` 的 `magpie.page` 声明了侧栏页「WorkBuddy2API 面板」，`service: {port: 7863, option: "port"}`。
+- 通过 `magpie web` 远程访问（公网入口）时，页面里的 `window.magpie.service` 是 magpie 代理出的本地服务地址，
+  `page/boot.js` 直接跳到 `<service>/panel/` —— 手机上从 magpie 侧栏页就能进 wb2api 面板，不用另开公网端口。
+- 桌面窗口里 `service` 为空，自动回落 `http://127.0.0.1:<port>/panel/`。
+- 想在 Provider 页的「重新打开」也走公网：插件选项 `consoleUrl` 填完整的公网面板地址
+  （如 `https://gw.example.com/panel/`）；空则保持本机地址。
+
 ## 2. 架构
 
 ```
