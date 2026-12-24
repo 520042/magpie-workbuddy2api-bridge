@@ -464,6 +464,10 @@ export default async function workbuddyBridge(input, options = {}) {
     port: cfg.port,
   });
 
+  // 侧栏页（magpie.page）可能在任何钩子之前被点开：插件加载时先异步拉起网关，
+  // 否则页面跳到 /panel/ 时端口还没监听，会看到“连接失败”。不 await，起不来由后续钩子报原因。
+  if (cfg.autoStart) runtime.ensure().catch(() => {});
+
   // 登录时填过的地址记下来，作为「钩子拿不到 auth 时」的兜底。
   // 场景：provider.models 的某些 Magpie 版本不给 ctx.auth，
   // 而用户显然已经在登录时填过真实地址了 —— 没必要让他再配一遍。
