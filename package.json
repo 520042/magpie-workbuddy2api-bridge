@@ -23,7 +23,7 @@
       "autoStart": true,
       "binaryPath": "",
       "dataDir": "",
-      "port": 0,
+      "port": 7863,
       "baseURL": "http://127.0.0.1:7863",
       "apiKey": "",
       "creditRefreshSec": 300,
