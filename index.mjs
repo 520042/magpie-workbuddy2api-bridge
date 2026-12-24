@@ -75,6 +75,9 @@ function opts(options) {
     binaryPath: str(o.binaryPath),
     autoStart: o.autoStart !== false, // 默认开：点「启用」就拉起
     port: num(o.port, 0),
+    // 面板公网地址（完整 URL，走反代时填，如 https://gw.example.com/panel/）；
+    // 空 = 用网关本机地址。填了之后「重新打开 / keysUrl / 控制台」都改用它。
+    consoleUrl: str(o.consoleUrl).replace(/\/+$/, ""),
   };
 }
 
@@ -554,6 +557,12 @@ export default async function workbuddyBridge(input, options = {}) {
     return models;
   }
 
+  /** 面板地址：插件选项 consoleUrl（公网反代 URL）优先，否则用网关本机 base。 */
+  function consoleUrlOf(base) {
+    if (cfg.consoleUrl) return cfg.consoleUrl.endsWith("/") ? cfg.consoleUrl : `${cfg.consoleUrl}/`;
+    return `${base}/panel/`;
+  }
+
   /**
    * 托管登录：点一下 → 拉起网关 → 打开面板。
    *
@@ -568,7 +577,7 @@ export default async function workbuddyBridge(input, options = {}) {
     try {
       const st = await runtime.ensure();
       return {
-        url: `${st.base}/panel/`,
+        url: consoleUrlOf(st.base),
         method: "auto",
         instructions:
           `网关已在 ${st.base} 就绪${st.attached ? "（复用了已在运行的那份）" : ""}。\n` +
@@ -617,7 +626,7 @@ export default async function workbuddyBridge(input, options = {}) {
       // 未登录时 auth 钩子还没跑（拿不到 keysUrl），这里给一份兜底，
       // 让「打开网关面板」在登录前就出现在卡片上。
       // 宿主取值顺序：auth.keysUrl || config.keysUrl。
-      c.provider[PROVIDER].keysUrl = `${base}/panel/`;
+      c.provider[PROVIDER].keysUrl = consoleUrlOf(base);
     },
 
     auth: {
@@ -690,7 +699,7 @@ export default async function workbuddyBridge(input, options = {}) {
        * 局限（如实说明）：这个链接只是打开页面，**不会顺手拉起网关**。
        * 要「点一下就把网关跑起来」得点上面的 oauth 登录项。
        */
-      keysUrl: `${cfg.baseURL}/panel/`,
+      keysUrl: consoleUrlOf(cfg.baseURL),
 
       /**
        * loader：直通。
@@ -830,7 +839,7 @@ export default async function workbuddyBridge(input, options = {}) {
           }
           // 把 key 一并告知：面板是 bearer-only，浏览器首次进必须手填。
           return {
-            url: `${gw.base}/panel/`,
+            url: consoleUrlOf(gw.base),
             message: `已在浏览器打开面板。若弹密钥门，粘贴：${gw.key}`,
           };
         }
