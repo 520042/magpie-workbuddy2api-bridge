@@ -1,32 +1,32 @@
 {
   "windows-amd64": {
-    "version": "2026.12.23.2316",
-    "tag": "v2026.12.23.2316",
-    "sha256": "21ebf237fe4b94718d0ed8a7fcc94765f2af201db1fae2bec4458aa480f23df6",
+    "version": "2026.12.25.2259",
+    "tag": "v2026.12.25.2259",
+    "sha256": "3d56a0784d28e2c1ac928a37121aa51ee5ee39f167fca1ab2bdbe887a5e5a485",
     "file": "wb2api.exe",
-    "asset": "wb2api-panel-2026.12.23.2316-windows-amd64.zip",
-    "assetSha256": "a3ae19ef1b142b072350f9e4958f5c3f76b7d4e88e6c97640753b3fef3798a38",
-    "syncedAt": "2026-12-23T23:51:53.707Z",
-    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.23.2316"
+    "asset": "wb2api-panel-2026.12.25.2259-windows-amd64.zip",
+    "assetSha256": "9085524ea4889d519feb842be87f4587b3d8562d7747364ced1cc4e2dc9ce568",
+    "syncedAt": "2026-12-25T23:33:21.455Z",
+    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.25.2259"
   },
   "linux-amd64": {
-    "version": "2026.12.23.2316",
-    "tag": "v2026.12.23.2316",
-    "sha256": "ee0ee28bfb5c7dbeaa7ce58504eb6e7e64cfdc13e53ed76ac35003ddeff446ed",
+    "version": "2026.12.25.2259",
+    "tag": "v2026.12.25.2259",
+    "sha256": "4d6f3414f67da1603692f5647d9346a6ba38643278cf0b076355a8a3f2870df6",
     "file": "wb2api-linux",
-    "asset": "wb2api-panel-2026.12.23.2316-linux-amd64.zip",
-    "assetSha256": "cead2ef9c21b87488ef2be83e25245987d83ff6f126cc29168ad8e6859927444",
-    "syncedAt": "2026-12-23T23:51:54.472Z",
-    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.23.2316"
+    "asset": "wb2api-panel-2026.12.25.2259-linux-amd64.zip",
+    "assetSha256": "6da0278b15874c7f6b5b92937d06b1ebfcc1dc9af1068cc6929095ba37abd3a3",
+    "syncedAt": "2026-12-25T23:33:22.282Z",
+    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.25.2259"
   },
   "darwin-arm64": {
-    "version": "2026.12.23.2316",
-    "tag": "v2026.12.23.2316",
-    "sha256": "962a28f5b81f3bf0f8882a1f20684be4580db686694512fbda0dfd1f57781b87",
+    "version": "2026.12.25.2259",
+    "tag": "v2026.12.25.2259",
+    "sha256": "46f8e969e41845386a61e038cdeefe6f45252a07ef95e9da3b6777e90e44edc8",
     "file": "wb2api-darwin",
-    "asset": "wb2api-panel-2026.12.23.2316-darwin-arm64.zip",
-    "assetSha256": "497c841a140bdb1da1bf1d2e169c2088b05a9d0e771933e1545d86fc3f9a4446",
-    "syncedAt": "2026-12-23T23:51:55.332Z",
-    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.23.2316"
+    "asset": "wb2api-panel-2026.12.25.2259-darwin-arm64.zip",
+    "assetSha256": "d6ed3f2bf31b27dd970d4d4f7f7e7de746a6e87df4b8a0357110f6e331b02ce6",
+    "syncedAt": "2026-12-25T23:33:23.299Z",
+    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.25.2259"
   }
 }
